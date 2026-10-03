@@ -1,0 +1,30 @@
+name: law-watch
+
+on:
+  schedule:
+    # 毎週月曜 8:47(日本時間)= 日曜 23:47(UTC)
+    - cron: "47 23 * * 0"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "さかのぼる日数(ふだんは7)"
+        required: false
+        default: "7"
+
+permissions:
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 法令の更新をチェック
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTIFY_USER: ${{ github.repository_owner }}
+          DAYS: ${{ github.event.inputs.days || '7' }}
+        run: python law_watch.py
