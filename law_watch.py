@@ -27,7 +27,7 @@ API = "https://laws.e-gov.go.jp/api/1/updatelawlists/{date}"
 KEYWORDS = [
     "食品", "添加物", "農薬", "肥料", "飼料", "残留",
     "水道", "水質", "化学物質", "放射", "土壌", "大気汚染", "廃棄物", "環境基本",
-    "健康増進", "栄養", "消費者", "景品表示", "遺伝子", "有機", "家畜", "食鳥", "と畜",
+    "健康増進", "栄養", "消費者", "景品表示", "遺伝子", "有機農業", "有機食品", "家畜", "食鳥", "と畜",
 ]
 
 MAX_NAMES_PER_GROUP = 8  # 1つの改正法で改正された法令名を何件まで並べるか
@@ -57,10 +57,13 @@ def fetch_day(date_str):
             "amend_num": get("AmendNo"),
             "amend_date": get("AmendPromulgationDate"),
             "enforce_date": get("EnforcementDate"),
-            "enforced": get("EnforcementFlg") == "0",
             "law_id": get("LawId"),
         })
     return items
+
+
+def name_hits(name):
+    return any(k in name for k in KEYWORDS)
 
 
 def is_target(item):
@@ -80,17 +83,67 @@ def law_link(item):
     return item["name"]
 
 
-def build_body(items, start, end):
+def build_body(items, start, end, today):
     # 改正法ごとにまとめる(新しく制定された法令は、その法令自身でまとめる)
     groups = {}
     for it in items:
         key = it["amend_name"] or it["name"]
         groups.setdefault(key, []).append(it)
 
+    def is_upcoming(its):
+        # 施行日が今日より後のものが1つでもあれば「これから始まること」
+        return any(i["enforce_date"] > today for i in its if len(i["enforce_date"]) == 8)
+
     def group_rank(entry):
         key, its = entry
         has_law = any(i["type"] == "法律" for i in its)
         return (0 if has_law else 1, key)
+
+    def render(key, its):
+        out = []
+        first = its[0]
+        is_new = not first["amend_name"] or first["amend_name"] == first["name"]
+        label = "新規" if is_new else "改正"
+        head = f"### 【{label}】{key}"
+        if first["amend_num"] and not is_new:
+            head += f"({first['amend_num']})"
+        out.append(head)
+        meta = []
+        if first["amend_date"]:
+            meta.append(f"公布 {fmt_date(first['amend_date'])}")
+        dates = sorted({i["enforce_date"] for i in its if len(i["enforce_date"]) == 8})
+        if dates:
+            parts = [fmt_date(d) + ("(予定)" if d > today else "") for d in dates]
+            meta.append("施行 " + "・".join(parts))
+        if meta:
+            out.append("- " + " / ".join(meta))
+        # 同じ法令が何度も出てくるのをまとめる
+        uniq = []
+        seen = set()
+        for i in its:
+            k = i["law_id"] or i["name"]
+            if k not in seen:
+                seen.add(k)
+                uniq.append(i)
+        if not is_new:
+            # 法律そのもの、または名前がキーワードに当てはまる法令だけを並べ、
+            # それ以外(改正法の名前だけで引っかかった関係ない法令)は件数だけにする
+            main = [i for i in uniq if i["type"] == "法律" or name_hits(i["name"])]
+            if not main:
+                main = uniq
+            shown = main[:MAX_NAMES_PER_GROUP]
+            names = "、".join(f"{law_link(i)}({i['type']})" for i in shown)
+            rest = len(uniq) - len(shown)
+            more = f" ほか関連{rest}件" if rest > 0 else ""
+            out.append(f"- 改正された法令:{names}{more}")
+        else:
+            out.append(f"- {law_link(first)}({first['type']})")
+        out.append("")
+        return out
+
+    ordered = sorted(groups.items(), key=group_rank)
+    upcoming = [g for g in ordered if is_upcoming(g[1])]
+    started = [g for g in ordered if not is_upcoming(g[1])]
 
     lines = [
         f"{fmt_date(start)} 〜 {fmt_date(end)} に e-Gov に反映された法令の更新です。",
@@ -99,29 +152,18 @@ def build_body(items, start, end):
         "- 政令・省令など:キーワードに当てはまるものだけ",
         "",
     ]
-    for key, its in sorted(groups.items(), key=group_rank):
-        first = its[0]
-        is_new = not first["amend_name"] or first["amend_name"] == first["name"]
-        label = "新規" if is_new else "改正"
-        head = f"### 【{label}】{key}"
-        if first["amend_num"] and not is_new:
-            head += f"({first['amend_num']})"
-        lines.append(head)
-        meta = []
-        if first["amend_date"]:
-            meta.append(f"公布 {fmt_date(first['amend_date'])}")
-        if first["enforce_date"]:
-            meta.append(f"施行 {fmt_date(first['enforce_date'])}" + ("" if first["enforced"] else "(予定)"))
-        if meta:
-            lines.append("- " + " / ".join(meta))
-        if not is_new:
-            shown = its[:MAX_NAMES_PER_GROUP]
-            names = "、".join(f"{law_link(i)}({i['type']})" for i in shown)
-            more = f" ほか{len(its) - len(shown)}件" if len(its) > len(shown) else ""
-            lines.append(f"- 改正された法令:{names}{more}")
-        else:
-            lines.append(f"- {law_link(first)}({first['type']})")
+    if upcoming:
+        lines.append(f"## これから始まること({len(upcoming)}件)")
+        lines.append("公布されて、施行はこれからのもの。")
         lines.append("")
+        for key, its in upcoming:
+            lines.extend(render(key, its))
+    if started:
+        lines.append(f"## 始まったこと({len(started)}件)")
+        lines.append("施行されて、e-Govの本文が書き換わったもの。")
+        lines.append("")
+        for key, its in started:
+            lines.extend(render(key, its))
 
     lines.append("---")
     lines.append("e-Govへの反映は、官報での公布より数日〜数週間遅れることがあります。")
@@ -181,7 +223,7 @@ def main():
         print("今週は知らせる更新がありませんでした(Issueは作りません)")
         return
 
-    body, n_groups = build_body(targets, start, end)
+    body, n_groups = build_body(targets, start, end, today.strftime("%Y%m%d"))
     if failed:
         body = f"※ 取得できなかった日があります:{', '.join(fmt_date(f) for f in failed)}\n\n" + body
     title = f"法令の動き {fmt_date(start)}〜{fmt_date(end)}({n_groups}件)"
