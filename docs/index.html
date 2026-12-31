@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>法令の動き｜PiggyPPの戯言</title>
+<meta name="description" content="実は憲法を変えずとも、法律等は毎週変わっている。政府の法令データベースに反映された更新を、毎週自動で全部載せています。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f3ede5; --card:#fbf7f1; --ink:#34302b; --ink-soft:#5f574d; --ink-faint:#8a8076;
+  --moss:#6c7a55; --moss-deep:#54603f; --moss-pale:#e6e9dc; --line:rgba(80,68,54,.16);
+  --new:#a3643c; --new-pale:#f3e3d6; --note:#f6f1e3;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --paper:#1c1a17; --card:#262320; --ink:#ece6dd; --ink-soft:#c3baae; --ink-faint:#968c80;
+    --moss:#a3b386; --moss-deep:#bccb9f; --moss-pale:#2f3427; --line:rgba(236,230,221,.14);
+    --new:#e0a07a; --new-pale:#3a2c22; --note:#2d2a22;
+  }
+}
+*{box-sizing:border-box}
+html{background:var(--paper)}
+body{margin:0;background:var(--paper);color:var(--ink);
+  font-family:"Zen Kaku Gothic New",system-ui,sans-serif;font-weight:400;line-height:1.8;
+  -webkit-text-size-adjust:100%}
+a{color:var(--moss-deep)}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px 64px}
+.top{padding:18px 0 0;font-size:.92rem}
+.top a{text-decoration:none;color:var(--ink-soft)}
+h1{font-weight:500;font-size:clamp(1.6rem,6vw,2.1rem);letter-spacing:.06em;margin:28px 0 8px;text-align:center}
+.lead{color:var(--ink-soft);font-weight:500;margin:0 auto 6px;text-align:center;font-size:min(1.05rem, calc((100vw - 32px) / 24.5))}
+.lead .ln{display:block;white-space:nowrap}
+.lead-note{color:var(--ink-faint);font-size:.84rem;margin:0 auto 28px;max-width:52em;text-align:center;text-wrap:balance;word-break:auto-phrase}
+
+.stats{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:10px;margin-bottom:28px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 14px 12px;text-align:center}
+.stat .n{display:block;font-size:clamp(1.6rem,7vw,2.4rem);font-weight:700;line-height:1.2;color:var(--moss-deep);font-variant-numeric:tabular-nums}
+.stat.big .n{font-size:clamp(2.2rem,10vw,3.4rem)}
+.stat .l{display:block;font-size:.82rem;color:var(--ink-soft);line-height:1.5;margin-top:4px}
+@media (max-width:520px){.stats{grid-template-columns:1fr 1fr}.stat.big{grid-column:1 / -1}}
+
+.search{margin:0 0 26px}
+.search input{width:100%;font:inherit;font-size:1rem;padding:11px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.search input:focus{outline:2px solid var(--moss);outline-offset:1px}
+
+h2{font-weight:500;font-size:1.3rem;margin:34px 0 6px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.sub{color:var(--ink-soft);font-size:.92rem;margin:0 0 14px}
+
+details.box{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:0 0 10px}
+details.box>summary{cursor:pointer;list-style:none;padding:12px 16px;display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-weight:500}
+details.box>summary::-webkit-details-marker{display:none}
+details.box>summary::after{content:"＋";color:var(--ink-faint);font-weight:400}
+details.box[open]>summary::after{content:"－"}
+details.box>summary .c{color:var(--ink-soft);font-size:.88rem;font-weight:400;white-space:nowrap;margin-left:auto}
+.list{padding:0 12px 10px}
+
+.item{border-top:1px solid var(--line);padding:12px 4px}
+.item:first-child{border-top:none}
+.flat .item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:8px}
+.tag{display:inline-block;font-size:.74rem;font-weight:500;padding:0 8px;border-radius:99px;margin-right:6px;vertical-align:2px;background:var(--moss-pale);color:var(--moss-deep)}
+.tag.new{background:var(--new-pale);color:var(--new)}
+.tag.has-note{background:var(--note);color:var(--ink-soft);border:1px solid var(--line)}
+.title{font-weight:500;line-height:1.6;overflow-wrap:anywhere}
+.meta{font-size:.84rem;color:var(--ink-soft);margin-top:2px}
+.note{background:var(--note);border-left:3px solid var(--moss);border-radius:8px;padding:10px 12px;margin:10px 0 4px;font-size:.95rem}
+.note b{display:block;font-weight:500;margin-bottom:2px}
+.note p{margin:.3em 0}
+details.laws{margin-top:4px;font-size:.86rem}
+details.laws summary{cursor:pointer;color:var(--moss-deep)}
+details.laws ul{margin:4px 0 0;padding-left:1.2em;color:var(--ink-soft)}
+details.laws li{overflow-wrap:anywhere}
+.empty{color:var(--ink-faint);padding:8px 4px}
+.foot{margin-top:40px;font-size:.84rem;color:var(--ink-soft)}
+.foot p{margin:.4em 0}
+.more{display:block;width:100%;font:inherit;margin:6px 0 0;padding:10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--moss-deep);cursor:pointer}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a href="https://piggy.pink/">← PiggyPPの戯言</a></div>
+  <h1>法令の動き</h1>
+  <p class="lead"><span class="ln">実は憲法を変えずとも、法律等は毎週変わっている。</span></p>
+  <p class="lead-note">※政府の法令データベースの更新を、毎週自動で全部載せています。</p>
+
+  <div class="stats" id="stats">
+    <div class="stat big"><span class="n" id="s-year">–</span><span class="l" id="s-year-l">今年書きかえられた法令</span><span class="l" id="s-year-g"></span></div>
+    <div class="stat"><span class="n" id="s-week">–</span><span class="l">最新の1週間</span></div>
+    <div class="stat"><span class="n" id="s-up">–</span><span class="l">これから始まる改正</span></div>
+  </div>
+
+  <div class="search"><input id="q" type="search" placeholder="名前でさがす（例：食品、年金）" aria-label="法令の名前でさがす"></div>
+
+  <div id="results" class="flat" hidden></div>
+
+  <div id="main">
+    <h2>これから始まること</h2>
+    <p class="sub">公布されて、これから始まる（施行される）もの。始まる日が近い順です。</p>
+    <div id="upcoming"><p class="empty">読みこみ中…</p></div>
+
+    <h2>最近決まったこと</h2>
+    <p class="sub">e-Govに反映された週ごとに、全部並べています。</p>
+    <div id="weeks"><p class="empty">読みこみ中…</p></div>
+  </div>
+
+  <div class="foot">
+    <p>データ元：<a href="https://laws.e-gov.go.jp/" rel="noopener">e-Gov法令検索</a>（デジタル庁）の更新法令一覧。e-Govへの反映は、官報での公布より数日〜数週間遅れることがあります。</p>
+    <p>1つの改正で、関係するたくさんの法令がまとめて書きかえられることがあります。ここでは、改正ごとにまとめて表示しています。</p>
+    <p>「わかりやすく言うと」の説明は、PiggyPPが調べて書いたものです。正確な内容は、それぞれの法令の本文で確かめてください。</p>
+    <p id="updated"></p>
+  </div>
+</div>
+
+<script>
+(function(){
+  var DATA = null, NOTES = {};
+  var $ = function(id){ return document.getElementById(id); };
+
+  function el(tag, cls, text){
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function fmt(d){ return d && d.length === 8 ? d.slice(0,4) + '/' + d.slice(4,6) + '/' + d.slice(6,8) : (d || ''); }
+  function fmtJa(d){ return d.slice(0,4) + '年' + (+d.slice(4,6)) + '月' + (+d.slice(6,8)) + '日'; }
+  function num(n){ return n.toLocaleString('ja-JP'); }
+  function todayStr(){
+    var t = new Date(Date.now() + 9 * 3600 * 1000);   // 日本時間
+    return t.toISOString().slice(0,10).replace(/-/g, '');
+  }
+  function toDate(d){ return new Date(Date.UTC(+d.slice(0,4), +d.slice(4,6) - 1, +d.slice(6,8))); }
+  function ymd(dt){ return dt.toISOString().slice(0,10).replace(/-/g, ''); }
+  function weekStart(d){            // 月曜はじまり
+    var dt = toDate(d), wd = (dt.getUTCDay() + 6) % 7;
+    dt.setUTCDate(dt.getUTCDate() - wd);
+    return ymd(dt);
+  }
+  function addDays(d, n){ var dt = toDate(d); dt.setUTCDate(dt.getUTCDate() + n); return ymd(dt); }
+
+  function card(g, today){
+    var it = el('div', 'item');
+    var t = el('div', 'title');
+    t.appendChild(el('span', 'tag' + (g.new ? ' new' : ''), g.new ? '新しい法令' : '改正'));
+    if (NOTES[g.key]) t.appendChild(el('span', 'tag has-note', '説明あり'));
+    t.appendChild(document.createTextNode(g.title));
+    it.appendChild(t);
+
+    var meta = [];
+    if (g.num) meta.push(g.num);
+    if (g.promulgated) meta.push('公布 ' + fmt(g.promulgated));
+    if (g.enforce.length){
+      meta.push('施行 ' + g.enforce.map(function(d){ return fmt(d) + (d > today ? '（予定）' : ''); }).join('・'));
+    }
+    if (meta.length) it.appendChild(el('div', 'meta', meta.join(' ／ ')));
+
+    var n = NOTES[g.key];
+    if (n){
+      var box = el('div', 'note');
+      box.appendChild(el('b', null, 'わかりやすく言うと' + (n.title ? '：' + n.title : '')));
+      String(n.text || '').split(/\n\s*\n/).forEach(function(p){ if (p.trim()) box.appendChild(el('p', null, p.trim())); });
+      it.appendChild(box);
+    }
+
+    if (g.laws.length){
+      var dl = el('details', 'laws');
+      dl.appendChild(el('summary', null, (g.new ? '法令の本文' : '書きかえられた法令（' + g.laws.length + '件）')));
+      var ul = el('ul');
+      g.laws.forEach(function(l){
+        var li = el('li');
+        if (l.id){
+          var a = el('a', null, l.name);
+          a.href = 'https://laws.e-gov.go.jp/law/' + encodeURIComponent(l.id);
+          a.rel = 'noopener';
+          li.appendChild(a);
+        } else li.appendChild(document.createTextNode(l.name));
+        if (l.type) li.appendChild(document.createTextNode('（' + l.type + '）'));
+        ul.appendChild(li);
+      });
+      dl.appendChild(ul);
+      it.appendChild(dl);
+    }
+    return it;
+  }
+
+  // 箱の中身は、開いたときに作る（件数が多いので）
+  function lazyBox(title, count, groups, today, open){
+    var d = el('details', 'box');
+    var s = el('summary');
+    s.appendChild(el('span', null, title));
+    s.appendChild(el('span', 'c', count));
+    d.appendChild(s);
+    var list = el('div', 'list');
+    d.appendChild(list);
+    var built = false;
+    function build(){
+      if (built) return; built = true;
+      var shown = 0, STEP = 60;
+      function more(){
+        var end = Math.min(groups.length, shown + STEP);
+        for (; shown < end; shown++) list.insertBefore(card(groups[shown], today), btn);
+        if (shown >= groups.length) btn.remove();
+        else btn.textContent = 'もっと見る（のこり ' + num(groups.length - shown) + '件）';
+      }
+      var btn = el('button', 'more');
+      btn.type = 'button';
+      btn.addEventListener('click', more);
+      list.appendChild(btn);
+      more();
+    }
+    d.addEventListener('toggle', function(){ if (d.open) build(); });
+    if (open){ d.open = true; build(); }
+    return d;
+  }
+
+  function render(){
+    var today = todayStr();
+    var groups = DATA.groups;
+    var year = today.slice(0,4);
+    var y = DATA.years[year];
+    if (!y){                       // 年が明けてデータがまだないとき
+      var ys = Object.keys(DATA.years).sort();
+      if (ys.length){ year = ys[ys.length - 1]; y = DATA.years[year]; }
+    }
+    $('s-year').textContent = y ? num(y.items) : '0';
+    $('s-year-l').textContent = year + '年に書きかえられた法令';
+    $('s-year-g').textContent = '改正・新しい法令のまとまりで数えると ' + (y ? num(y.groups) : 0) + '件';
+
+    // 最新の1週間
+    var last = DATA.to || today, from7 = addDays(last, -6);
+    var wk = groups.filter(function(g){ return g.first_seen >= from7 && g.first_seen <= last; });
+    $('s-week').textContent = num(wk.length);
+
+    // これから始まること：一番近い「これからの施行日」にまとめる
+    var byDate = {};
+    groups.forEach(function(g){
+      var next = g.enforce.filter(function(d){ return d >= today; })[0];
+      if (next) (byDate[next] = byDate[next] || []).push(g);
+    });
+    var dates = Object.keys(byDate).sort();
+    var upN = dates.reduce(function(s, d){ return s + byDate[d].length; }, 0);
+    $('s-up').textContent = num(upN);
+    var up = $('upcoming'); up.textContent = '';
+    if (!dates.length) up.appendChild(el('p', 'empty', 'いまのところ、ありません。'));
+    dates.forEach(function(d, i){
+      var label = fmtJa(d) + 'から' + (d === today ? '（今日）' : '');
+      up.appendChild(lazyBox(label, byDate[d].length + '件', byDate[d], today, i < 2));
+    });
+
+    // 最近決まったこと：週ごと
+    var byWeek = {};
+    groups.forEach(function(g){ var w = weekStart(g.first_seen); (byWeek[w] = byWeek[w] || []).push(g); });
+    var weeks = Object.keys(byWeek).sort().reverse();
+    var wbox = $('weeks'); wbox.textContent = '';
+    if (!weeks.length) wbox.appendChild(el('p', 'empty', 'まだデータがありません。'));
+    weeks.forEach(function(w, i){
+      var label = fmt(w) + '〜' + fmt(addDays(w, 6)).slice(5);
+      wbox.appendChild(lazyBox(label, byWeek[w].length + '件', byWeek[w], today, i === 0));
+    });
+
+    $('updated').textContent = '最終更新：' + DATA.updated + '（日本時間）／ 集めている期間：' + fmt(DATA.from) + '〜' + fmt(DATA.to);
+  }
+
+  function search(q){
+    var res = $('results'), main = $('main');
+    q = q.trim();
+    if (!q){ res.hidden = true; main.hidden = false; return; }
+    var today = todayStr();
+    var words = q.split(/\s+/);
+    var hits = DATA.groups.filter(function(g){
+      var text = g.title + ' ' + g.laws.map(function(l){ return l.name; }).join(' ') + ' ' + (NOTES[g.key] ? (NOTES[g.key].title || '') + (NOTES[g.key].text || '') : '');
+      return words.every(function(w){ return text.indexOf(w) !== -1; });
+    });
+    res.textContent = '';
+    res.appendChild(el('p', 'sub', '「' + q + '」が名前に入っているもの：' + num(hits.length) + '件' + (hits.length > 200 ? '（新しい順に200件まで表示）' : '')));
+    hits.slice(0, 200).forEach(function(g){ res.appendChild(card(g, today)); });
+    res.hidden = false; main.hidden = true;
+  }
+
+  var timer;
+  $('q').addEventListener('input', function(e){
+    clearTimeout(timer);
+    var v = e.target.value;
+    timer = setTimeout(function(){ if (DATA) search(v); }, 200);
+  });
+
+  Promise.all([
+    fetch('data.json', {cache: 'no-cache'}).then(function(r){ if (!r.ok) throw new Error(r.status); return r.json(); }),
+    fetch('notes.json', {cache: 'no-cache'}).then(function(r){ return r.ok ? r.json() : {}; }).catch(function(){ return {}; })
+  ]).then(function(v){
+    DATA = v[0]; NOTES = v[1] || {};
+    render();
+  }).catch(function(){
+    $('upcoming').textContent = '';
+    $('upcoming').appendChild(el('p', 'empty', 'データを読みこめませんでした。時間をおいて、もう一度開いてください。'));
+    $('weeks').textContent = '';
+  });
+})();
+</script>
+</body>
+</html>
