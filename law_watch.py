@@ -1,13 +1,21 @@
 """
-法令の更新を週1回まとめて、GitHub Issue(→メール通知)で知らせるスクリプト。
+法令の更新を集めて、
+  1. 週1回、GitHub Issue（→メール通知）で知らせる
+  2. GitHub Pages のページ（docs/）を書きかえる
+スクリプト。
 
 データ元: e-Gov 法令API「更新法令一覧取得API」
   https://laws.e-gov.go.jp/api/1/updatelawlists/{yyyyMMdd}
 
 ルール:
-  - 「法律」は全部知らせる
-  - 政令・省令などは、下の KEYWORDS を名前に含むものだけ知らせる
+  - メール（Issue）: 「法律」は全部、政令・省令などは KEYWORDS に当てはまるものだけ
+  - ページ: e-Gov で更新されたものを全部載せる
   - 同じ改正法でまとめて改正された法令は、1つにまとめて表示する
+
+環境変数:
+  DAYS        何日分さかのぼって取るか（ふだんは7。はじめて動かすときは365など）
+  MAKE_ISSUE  "0" にすると Issue（メール）を作らない（さかのぼって取るとき用）
+  DRY_RUN     何か入れると Issue を作らず、内容を表示するだけ
 """
 
 import json
@@ -18,20 +26,27 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 JST = timezone(timedelta(hours=9))
 API = "https://laws.e-gov.go.jp/api/1/updatelawlists/{date}"
 
-# 政令・省令などを知らせる対象にするキーワード(法令名・改正法名に含まれていれば対象)。
-# 増やしたり減らしたりしてOK。
+ROOT = Path(__file__).resolve().parent
+DAYS_DIR = ROOT / "data" / "days"      # 1日ごとの取得結果
+DOCS_DIR = ROOT / "docs"               # GitHub Pages で公開するフォルダ
+
+# 政令・省令などをメールで知らせる対象にするキーワード（法令名・改正法名に含まれていれば対象）。
+# 増やしたり減らしたりしてOK。ページには関係なく全部載ります。
 KEYWORDS = [
     "食品", "添加物", "農薬", "肥料", "飼料", "残留",
     "水道", "水質", "化学物質", "放射", "土壌", "大気汚染", "廃棄物", "環境基本",
     "健康増進", "栄養", "消費者", "景品表示", "遺伝子", "有機農業", "有機食品", "家畜", "食鳥", "と畜",
 ]
 
-MAX_NAMES_PER_GROUP = 8  # 1つの改正法で改正された法令名を何件まで並べるか
+MAX_NAMES_PER_GROUP = 8  # メールで、1つの改正法で改正された法令名を何件まで並べるか
 
+
+# ---------------------------------------------------------------- 取得
 
 def fetch_day(date_str):
     """指定日(yyyyMMdd)の更新法令一覧を返す。更新がない日は空リスト。"""
@@ -57,14 +72,47 @@ def fetch_day(date_str):
             "amend_num": get("AmendNo"),
             "amend_date": get("AmendPromulgationDate"),
             "enforce_date": get("EnforcementDate"),
+            "enforced": get("EnforcementFlg") == "0",
             "law_id": get("LawId"),
         })
     return items
 
 
-def name_hits(name):
-    return any(k in name for k in KEYWORDS)
+def save_day(date_str, items):
+    DAYS_DIR.mkdir(parents=True, exist_ok=True)
+    path = DAYS_DIR / f"{date_str}.json"
+    path.write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
 
+
+def load_all_days():
+    items = []
+    if DAYS_DIR.exists():
+        for p in sorted(DAYS_DIR.glob("*.json")):
+            try:
+                items.extend(json.loads(p.read_text(encoding="utf-8")))
+            except Exception as e:
+                print(f"{p.name}: 読めませんでした {e}")
+    return items
+
+
+# ---------------------------------------------------------------- 共通
+
+def group_key(it):
+    """同じ改正（または新しい法令）をまとめるためのキー。"""
+    if it["amend_name"] and it["amend_name"] != it["name"]:
+        return it["amend_num"] or it["amend_name"]
+    return it["num"] or it["name"]
+
+
+def is_new_law(it):
+    return not it["amend_name"] or it["amend_name"] == it["name"]
+
+
+def fmt_date(d):
+    return f"{d[0:4]}/{d[4:6]}/{d[6:8]}" if len(d) == 8 and d.isdigit() else d
+
+
+# ---------------------------------------------------------------- メール（Issue）
 
 def is_target(item):
     if item["type"] == "法律":
@@ -73,25 +121,19 @@ def is_target(item):
     return any(k in text for k in KEYWORDS)
 
 
-def fmt_date(d):
-    return f"{d[0:4]}/{d[4:6]}/{d[6:8]}" if len(d) == 8 and d.isdigit() else d
-
-
 def law_link(item):
     if item["law_id"]:
         return f"[{item['name']}](https://laws.e-gov.go.jp/law/{item['law_id']})"
     return item["name"]
 
 
-def build_body(items, start, end, today):
-    # 改正法ごとにまとめる(新しく制定された法令は、その法令自身でまとめる)
+def build_body(items, start, end, today, page_url):
     groups = {}
     for it in items:
         key = it["amend_name"] or it["name"]
         groups.setdefault(key, []).append(it)
 
     def is_upcoming(its):
-        # 施行日が今日より後のものが1つでもあれば「これから始まること」
         return any(i["enforce_date"] > today for i in its if len(i["enforce_date"]) == 8)
 
     def group_rank(entry):
@@ -102,7 +144,7 @@ def build_body(items, start, end, today):
     def render(key, its):
         out = []
         first = its[0]
-        is_new = not first["amend_name"] or first["amend_name"] == first["name"]
+        is_new = is_new_law(first)
         label = "新規" if is_new else "改正"
         head = f"### 【{label}】{key}"
         if first["amend_num"] and not is_new:
@@ -117,24 +159,16 @@ def build_body(items, start, end, today):
             meta.append("施行 " + "・".join(parts))
         if meta:
             out.append("- " + " / ".join(meta))
-        # 同じ法令が何度も出てくるのをまとめる
-        uniq = []
-        seen = set()
+        uniq, seen = [], set()
         for i in its:
             k = i["law_id"] or i["name"]
             if k not in seen:
                 seen.add(k)
                 uniq.append(i)
         if not is_new:
-            # 法律そのもの、または名前がキーワードに当てはまる法令だけを並べ、
-            # それ以外(改正法の名前だけで引っかかった関係ない法令)は件数だけにする
-            main = [i for i in uniq if i["type"] == "法律" or name_hits(i["name"])]
-            if not main:
-                main = uniq
-            shown = main[:MAX_NAMES_PER_GROUP]
+            shown = uniq[:MAX_NAMES_PER_GROUP]
             names = "、".join(f"{law_link(i)}({i['type']})" for i in shown)
-            rest = len(uniq) - len(shown)
-            more = f" ほか関連{rest}件" if rest > 0 else ""
+            more = f" ほか{len(uniq) - len(shown)}件" if len(uniq) > len(shown) else ""
             out.append(f"- 改正された法令:{names}{more}")
         else:
             out.append(f"- {law_link(first)}({first['type']})")
@@ -150,8 +184,10 @@ def build_body(items, start, end, today):
         "",
         "- 法律:すべて",
         "- 政令・省令など:キーワードに当てはまるものだけ",
-        "",
     ]
+    if page_url:
+        lines.append(f"- 全部の更新はページで見られます:{page_url}")
+    lines.append("")
     if upcoming:
         lines.append(f"## これから始まること({len(upcoming)}件)")
         lines.append("公布されて、施行はこれからのもの。")
@@ -193,37 +229,134 @@ def create_issue(title, body):
         print("Issue created:", json.load(res).get("html_url"))
 
 
+# ---------------------------------------------------------------- ページ用データ
+
+def build_site_data(all_items, now):
+    """docs/data.json を作る。ページはこれを読んで表示する。"""
+    # 同じ日に同じ内容が重なって入らないようにする
+    seen, items = set(), []
+    for it in all_items:
+        k = (it["date"], it["law_id"], it["name"], it["amend_num"], it["amend_name"], it["enforce_date"])
+        if k not in seen:
+            seen.add(k)
+            items.append(it)
+
+    groups = {}
+    for it in items:
+        key = group_key(it)
+        g = groups.get(key)
+        if g is None:
+            new = is_new_law(it)
+            g = groups[key] = {
+                "key": key,
+                "title": it["name"] if new else it["amend_name"],
+                "new": new,
+                "num": it["num"] if new else it["amend_num"],
+                "promulgated": it["amend_date"],
+                "enforce": set(),
+                "seen": set(),
+                "laws": {},
+                "n": 0,
+            }
+        g["n"] += 1
+        g["seen"].add(it["date"])
+        if len(it["enforce_date"]) == 8:
+            g["enforce"].add(it["enforce_date"])
+        if not g["promulgated"] and it["amend_date"]:
+            g["promulgated"] = it["amend_date"]
+        lk = it["law_id"] or it["name"]
+        g["laws"].setdefault(lk, {"name": it["name"], "type": it["type"], "id": it["law_id"]})
+
+    out_groups = []
+    for g in groups.values():
+        out_groups.append({
+            "key": g["key"],
+            "title": g["title"],
+            "new": g["new"],
+            "num": g["num"],
+            "promulgated": g["promulgated"],
+            "enforce": sorted(g["enforce"]),
+            "first_seen": min(g["seen"]),
+            "laws": list(g["laws"].values()),
+            "n": g["n"],
+        })
+    out_groups.sort(key=lambda x: x["first_seen"], reverse=True)
+
+    # 年ごとの件数（法令の書きかえの数・改正のまとまりの数）
+    years = {}
+    for it in items:
+        y = it["date"][:4]
+        years.setdefault(y, {"items": 0, "groups": set()})
+        years[y]["items"] += 1
+        years[y]["groups"].add(group_key(it))
+    years = {y: {"items": v["items"], "groups": len(v["groups"])} for y, v in years.items()}
+
+    days = sorted({it["date"] for it in items})
+    fetched = sorted(p.stem for p in DAYS_DIR.glob("*.json")) if DAYS_DIR.exists() else []
+    data = {
+        "updated": now.strftime("%Y-%m-%d %H:%M"),
+        "from": fetched[0] if fetched else (days[0] if days else ""),
+        "to": fetched[-1] if fetched else (days[-1] if days else ""),
+        "years": years,
+        "groups": out_groups,
+    }
+    DOCS_DIR.mkdir(parents=True, exist_ok=True)
+    (DOCS_DIR / "data.json").write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    notes = DOCS_DIR / "notes.json"
+    if not notes.exists():
+        notes.write_text("{}\n", encoding="utf-8")
+    print(f"ページ用データ: 更新 {len(items)}件 / まとまり {len(out_groups)}件")
+
+
+# ---------------------------------------------------------------- 本体
+
 def main():
     days = int(os.environ.get("DAYS") or 7)
-    today = datetime.now(JST).date()
+    make_issue = os.environ.get("MAKE_ISSUE", "1") != "0"
+    now = datetime.now(JST)
+    today = now.date()
     dates = [today - timedelta(days=n) for n in range(days, 0, -1)]  # 昨日までの days 日分
 
-    items = []
-    failed = []
+    items, failed = [], []
     for d in dates:
         ds = d.strftime("%Y%m%d")
         try:
             day_items = fetch_day(ds)
             print(f"{ds}: {len(day_items)}件")
+            save_day(ds, day_items)
             items.extend(day_items)
         except Exception as e:
             print(f"{ds}: 取得失敗 {e}")
             failed.append(ds)
         time.sleep(1)
 
-    targets = [i for i in items if is_target(i)]
-    start, end = dates[0].strftime("%Y%m%d"), dates[-1].strftime("%Y%m%d")
-    print(f"全{len(items)}件のうち、知らせる対象 {len(targets)}件")
-
     if failed and len(failed) == len(dates):
         print("すべての日の取得に失敗しました")
         sys.exit(1)
 
+    # ページは、これまでに集めた全部の日から作り直す
+    build_site_data(load_all_days(), now)
+
+    if not make_issue:
+        print("MAKE_ISSUE=0 なので、Issue（メール）は作りません")
+        return
+
+    # メール（Issue）は、今回取った分だけ。最後の7日分だけにしぼる
+    week = {d.strftime("%Y%m%d") for d in dates[-7:]}
+    targets = [i for i in items if is_target(i) and i["date"] in week]
+    wdates = sorted(week)
+    start, end = wdates[0], wdates[-1]
+    print(f"今週 {sum(1 for i in items if i['date'] in week)}件のうち、メールで知らせる対象 {len(targets)}件")
     if not targets:
         print("今週は知らせる更新がありませんでした(Issueは作りません)")
         return
 
-    body, n_groups = build_body(targets, start, end, today.strftime("%Y%m%d"))
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    page_url = ""
+    if "/" in repo:
+        owner, name = repo.split("/", 1)
+        page_url = f"https://{owner.lower()}.github.io/{name}/"
+    body, n_groups = build_body(targets, start, end, today.strftime("%Y%m%d"), page_url)
     if failed:
         body = f"※ 取得できなかった日があります:{', '.join(fmt_date(f) for f in failed)}\n\n" + body
     title = f"法令の動き {fmt_date(start)}〜{fmt_date(end)}({n_groups}件)"
